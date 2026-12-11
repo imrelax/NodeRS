@@ -3,7 +3,7 @@
 //! 所有命令都不经过 shell，参数只由「已校验的地址 + 数字端口 + 内部生成的
 //! owner 标识」拼装，避免命令注入。
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use std::io::Write;
 use std::process::{Command, Stdio};
 
@@ -25,11 +25,7 @@ impl Backend {
             .output()
             .map(|out| out.status.success())
             .unwrap_or(false);
-        if nft_ok {
-            Self::Nft
-        } else {
-            Self::Iptables
-        }
+        if nft_ok { Self::Nft } else { Self::Iptables }
     }
 }
 
@@ -37,7 +33,11 @@ impl Backend {
 fn run(input: Option<&str>, program: &str, args: &[&str]) -> Result<String> {
     let mut child = Command::new(program)
         .args(args)
-        .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -45,7 +45,9 @@ fn run(input: Option<&str>, program: &str, args: &[&str]) -> Result<String> {
 
     if let Some(script) = input {
         if let Some(stdin) = child.stdin.as_mut() {
-            stdin.write_all(script.as_bytes()).context("写入命令标准输入失败")?;
+            stdin
+                .write_all(script.as_bytes())
+                .context("写入命令标准输入失败")?;
         }
     }
 
@@ -101,7 +103,11 @@ fn add_nft(owner: &str, spec: &Spec) -> Result<()> {
     let (from, to) = spec.redirect_range();
 
     // 先删同名的旧表，保证幂等（表不存在时 delete 会失败，忽略即可）
-    let _ = run(Some(&format!("delete table inet {table}\n")), "nft", &["-f", "-"]);
+    let _ = run(
+        Some(&format!("delete table inet {table}\n")),
+        "nft",
+        &["-f", "-"],
+    );
 
     let script = format!(
         "add table inet {table}\n\
@@ -116,7 +122,11 @@ fn add_nft(owner: &str, spec: &Spec) -> Result<()> {
 fn remove_nft(owner: &str) -> Result<()> {
     let table = nft_table(owner);
     // 表不存在时 nft 返回非零，这里视为已清理
-    let _ = run(Some(&format!("delete table inet {table}\n")), "nft", &["-f", "-"]);
+    let _ = run(
+        Some(&format!("delete table inet {table}\n")),
+        "nft",
+        &["-f", "-"],
+    );
     Ok(())
 }
 
@@ -140,8 +150,19 @@ fn add_iptables(owner: &str, spec: &Spec) -> Result<()> {
 
         // PREROUTING 跳转：-C 检查存在性，不存在才 -A
         let mut jump: Vec<&str> = vec![
-            "-w", "5", "-t", "nat", "PREROUTING", "-p", "udp",
-            "-m", "comment", "--comment", &comment, "-j", &chain,
+            "-w",
+            "5",
+            "-t",
+            "nat",
+            "PREROUTING",
+            "-p",
+            "udp",
+            "-m",
+            "comment",
+            "--comment",
+            &comment,
+            "-j",
+            &chain,
         ];
         let mut check = vec!["-C"];
         check.append(&mut jump.clone());
@@ -160,8 +181,19 @@ fn remove_iptables(owner: &str, spec: &Spec) -> Result<()> {
     let comment = format!("xbhy2:{owner}");
     for binary in families(&spec.listen) {
         let jump: Vec<&str> = vec![
-            "-w", "5", "-t", "nat", "PREROUTING", "-p", "udp",
-            "-m", "comment", "--comment", &comment, "-j", &chain,
+            "-w",
+            "5",
+            "-t",
+            "nat",
+            "PREROUTING",
+            "-p",
+            "udp",
+            "-m",
+            "comment",
+            "--comment",
+            &comment,
+            "-j",
+            &chain,
         ];
         let mut delete = vec!["-D"];
         delete.extend_from_slice(&jump);

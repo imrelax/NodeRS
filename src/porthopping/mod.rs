@@ -14,7 +14,7 @@ mod state;
 
 pub use state::Manager;
 
-use anyhow::{bail, Result};
+use anyhow::{Result, bail};
 
 /// 端口跳跃规则的最小描述
 ///
@@ -48,11 +48,22 @@ impl Spec {
 
         let (start, end) = parse_range(value)?;
         if start != listen_port {
-            bail!("hy2_settings.port_range 必须以 server_port ({listen_port}) 开头，当前为 {start}");
+            bail!(
+                "hy2_settings.port_range 必须以 server_port ({listen_port}) 开头，当前为 {start}"
+            );
         }
 
-        let listen = if listen.trim().is_empty() { "::" } else { listen.trim() };
-        Ok(Some(Self { listen: listen.to_string(), start, end, target: None }))
+        let listen = if listen.trim().is_empty() {
+            "::"
+        } else {
+            listen.trim()
+        };
+        Ok(Some(Self {
+            listen: listen.to_string(),
+            start,
+            end,
+            target: None,
+        }))
     }
 
     /// 实际需要转发的端口区间（排除监听端口本身）
@@ -100,14 +111,25 @@ mod tests {
 
     #[test]
     fn reject_bad_ranges() {
-        for bad in ["", "30000", "30000-", "-39999", "39999-30000", "30000-30000", "0-100", "60000-70000"] {
+        for bad in [
+            "",
+            "30000",
+            "30000-",
+            "-39999",
+            "39999-30000",
+            "30000-30000",
+            "0-100",
+            "60000-70000",
+        ] {
             assert!(parse_range(bad).is_err(), "{bad} 应被拒绝");
         }
     }
 
     #[test]
     fn spec_requires_start_equals_listen_port() {
-        let ok = Spec::parse("0.0.0.0", "30000-39999", 30000).unwrap().unwrap();
+        let ok = Spec::parse("0.0.0.0", "30000-39999", 30000)
+            .unwrap()
+            .unwrap();
         assert_eq!(ok.redirect_range(), (30001, 39999));
 
         assert!(Spec::parse("0.0.0.0", "30000-39999", 31000).is_err());

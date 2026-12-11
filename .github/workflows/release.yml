@@ -17,7 +17,7 @@ permissions:
 
 env:
   BIN_NAME: noders
-  GNU_GLIBC_FLOOR: "2.36"
+  GNU_GLIBC_FLOOR: "2.35"
   RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && (inputs.release_tag || 'dev') || github.ref_name }}
 
 jobs:
@@ -25,7 +25,7 @@ jobs:
     name: Build GNU release bundle (linux-amd64, Debian 12)
     runs-on: ubuntu-latest
     container:
-      image: debian:12
+      image: ubuntu:22.04
     steps:
       - name: Install GNU build dependencies
         run: |

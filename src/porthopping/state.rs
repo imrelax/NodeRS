@@ -4,7 +4,7 @@
 //! 记录里带 pid、boot id 和规则描述。启动时扫描目录，把「进程已死」的
 //! 记录对应规则删掉——这是避免 SOP §7.5「跳跃规则指向空端口」的关键。
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File, OpenOptions};
@@ -12,8 +12,8 @@ use std::io::Read;
 use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 
-use super::backend::{self, Backend};
 use super::Spec;
+use super::backend::{self, Backend};
 
 /// 一条规则记录
 ///
@@ -45,13 +45,20 @@ impl Manager {
     /// `identity` 通常是「实例名 + 配置路径」，用来派生稳定的 owner 标识。
     pub fn new(identity: &str) -> Self {
         let digest = Sha256::digest(identity.as_bytes());
-        let owner = digest[..10].iter().map(|b| format!("{b:02x}")).collect::<String>();
-        Self { owner, dir: state_dir() }
+        let owner = digest[..10]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>();
+        Self {
+            owner,
+            dir: state_dir(),
+        }
     }
 
     /// 应用规则：先清理旧规则，再建新规则，最后落记录。
     pub fn apply(&self, spec: &Spec) -> Result<()> {
-        fs::create_dir_all(&self.dir).with_context(|| format!("创建状态目录失败: {}", self.dir.display()))?;
+        fs::create_dir_all(&self.dir)
+            .with_context(|| format!("创建状态目录失败: {}", self.dir.display()))?;
         let _guard = LockGuard::acquire(&self.dir.join(".lock"))?;
 
         if let Some(old) = self.load()? {
