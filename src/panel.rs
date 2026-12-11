@@ -36,6 +36,14 @@ pub struct NodePanelClient {
     node_id: i64,
 }
 
+/// HY2 扩展配置：面板下发 `hy2_settings` 时携带端口跳跃范围。
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq, Default)]
+pub struct Hy2Settings {
+    /// 端口跳跃范围，形如 `30000-39999`；为空表示不启用
+    #[serde(default, deserialize_with = "deserialize_default_on_null")]
+    pub port_range: String,
+}
+
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq, Default)]
 pub struct NodeConfigResponse {
     pub protocol: String,
@@ -235,6 +243,9 @@ pub struct NodeConfigResponse {
     pub cert_config: Option<CertConfig>,
     #[serde(default, alias = "baseConfig")]
     pub base_config: Option<BaseConfig>,
+    /// HY2 端口跳跃配置；仅 hysteria v2 有意义
+    #[serde(default, alias = "hy2Settings")]
+    pub hy2_settings: Option<Hy2Settings>,
 }
 
 impl NodeConfigResponse {

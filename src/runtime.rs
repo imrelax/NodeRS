@@ -455,7 +455,7 @@ impl ManagedNode {
         machine_base_config: Option<BaseConfig>,
     ) -> Self {
         let accounting = Accounting::new();
-        let controller = ProtocolController::new(protocol, accounting.clone());
+        let controller = ProtocolController::new(protocol, node_id, accounting.clone());
         let (shutdown_tx, _) = watch::channel(false);
         Self {
             node_id,

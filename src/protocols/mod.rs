@@ -108,9 +108,9 @@ pub enum ProtocolController {
 }
 
 impl ProtocolController {
-    pub fn new(protocol: ProtocolKind, accounting: Arc<Accounting>) -> Self {
+    pub fn new(protocol: ProtocolKind, node_id: i64, accounting: Arc<Accounting>) -> Self {
         Self::Aerion(Arc::new(aerion::ServerController::new(
-            protocol, accounting,
+            protocol, node_id, accounting,
         )))
     }
 

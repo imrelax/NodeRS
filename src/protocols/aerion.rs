@@ -25,6 +25,8 @@ use users::{core_users, credentials_for_server, mieru_identity, split_primary};
 
 pub struct ServerController {
     protocol: ProtocolKind,
+    /// 节点 ID，用于派生端口跳跃规则的所有者标识（必须跨重启稳定）
+    node_id: i64,
     accounting: Arc<Accounting>,
     core: ::aerion::core::ProxyCore,
     flux_state: Option<::aerion::FluxServerState>,
@@ -57,10 +59,11 @@ enum BuiltServerConfig {
 }
 
 impl ServerController {
-    pub fn new(protocol: ProtocolKind, accounting: Arc<Accounting>) -> Self {
+    pub fn new(protocol: ProtocolKind, node_id: i64, accounting: Arc<Accounting>) -> Self {
         let core = ::aerion::core::ProxyCore::empty();
         Self {
             protocol,
+            node_id,
             accounting,
             flux_state: (protocol == ProtocolKind::Flux)
                 .then(|| ::aerion::FluxServerState::new(core.clone(), true)),
@@ -232,6 +235,39 @@ impl ServerController {
         Ok(())
     }
 
+    /// 同步 HY2 端口跳跃规则：配置了 port_range 就建规则，否则清理旧规则。
+    ///
+    /// 规则操作是同步阻塞的（nft/iptables 命令），放到 blocking 线程池里跑，
+    /// 失败只告警不阻断节点启动——端口跳跃是增强项，失败时节点仍可按单端口工作。
+    async fn sync_port_hopping(&self, remote: &NodeConfigResponse) {
+        if self.protocol != ProtocolKind::Hysteria2 {
+            return;
+        }
+        let identity = format!("node-{}", self.node_id);
+        let listen_ip = remote.listen_ip.clone();
+        let server_port = remote.server_port;
+        let port_range = remote
+            .hy2_settings
+            .as_ref()
+            .map(|settings| settings.port_range.clone())
+            .unwrap_or_default();
+
+        let result = tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
+            let manager = crate::porthopping::Manager::new(&identity);
+            match crate::porthopping::Spec::parse(&listen_ip, &port_range, server_port)? {
+                Some(spec) => manager.apply(&spec),
+                None => manager.cleanup(),
+            }
+        })
+        .await;
+
+        match result {
+            Ok(Ok(())) => {}
+            Ok(Err(err)) => tracing::warn!(error = %err, "HY2 端口跳跃规则同步失败"),
+            Err(err) => tracing::warn!(error = %err, "HY2 端口跳跃任务异常"),
+        }
+    }
+
     async fn restart(&self) -> anyhow::Result<()> {
         let mut inner = self.inner.lock().await;
         let remote = self.remote.read().await.clone();
@@ -255,6 +291,8 @@ impl ServerController {
         self.stop_listeners_locked(&mut inner, self.protocol == ProtocolKind::Flux)
             .await;
         self.core.replace_users(core_users)?;
+        // 监听停稳后再同步端口跳跃，避免规则指向尚未监听的端口
+        self.sync_port_hopping(&remote).await;
         *inner = Some(spawn_running_server(
             self.protocol,
             config,
@@ -275,6 +313,14 @@ impl ServerController {
     async fn stop(&self) {
         let mut inner = self.inner.lock().await;
         self.stop_locked(&mut inner).await;
+        // 节点整体停止后回收端口跳跃规则，避免规则指向已关闭的端口
+        if self.protocol == ProtocolKind::Hysteria2 {
+            let identity = format!("node-{}", self.node_id);
+            let _ = tokio::task::spawn_blocking(move || {
+                crate::porthopping::Manager::new(&identity).cleanup()
+            })
+            .await;
+        }
     }
 
     async fn stop_locked(&self, inner: &mut Option<RunningServer>) {

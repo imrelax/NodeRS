@@ -4,6 +4,7 @@ mod config;
 mod logging;
 mod management;
 mod panel;
+mod porthopping;
 mod protocols;
 mod pxboard;
 mod runtime;
@@ -27,6 +28,11 @@ async fn main() -> anyhow::Result<()> {
 
     let _ = rustls::crypto::ring::default_provider().install_default();
     logging::init();
+
+    // 启动时清理上次异常退出残留的端口跳跃规则，避免 UDP 被重定向到无人监听的端口
+    if let Err(err) = porthopping::Manager::cleanup_stale() {
+        tracing::warn!(error = %err, "清理残留的 HY2 端口跳跃规则失败");
+    }
 
     if argument.as_deref() == Some("--migrate-panel") {
         let arguments: Vec<_> = std::env::args().skip(2).collect();
